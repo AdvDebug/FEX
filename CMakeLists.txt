@@ -49,6 +49,7 @@ option(ENABLE_GLIBC_ALLOCATOR_HOOK_FAULT "Enables glibc memory allocation hookin
 
 option(USE_PDB_DEBUGINFO "Build debug info in PDB format" FALSE)
 option(BUILD_STEAM_SUPPORT "Enable Steam integration" FALSE)
+option(BUILD_FEXCORE_ONLY "Build only the FEXCore library, for a program that embeds it" FALSE)
 
 set(X86_32_TOOLCHAIN_FILE
   "${CMAKE_CURRENT_SOURCE_DIR}/Data/CMake/toolchain_x86_32.cmake"
@@ -90,7 +91,7 @@ if (NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(FATAL_ERROR "Unsupported pointer size ${CMAKE_SIZEOF_VOID_P}."
     " FEX only supports 64-bit (8-byte pointer) systems."
     " If you believe this is in error, file an issue.")
-elseif (NOT (WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+elseif (NOT (WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Android"))
   message(FATAL_ERROR "Unsupported system type ${CMAKE_SYSTEM_NAME}."
     " FEX only supports Linux and Windows."
     " If you believe this is in error, file an issue.")
@@ -485,17 +486,19 @@ else()
   endif()
 endif()
 
-if (NOT BUILD_STEAM_SUPPORT)
-  find_package(range-v3 QUIET)
-endif()
+if (NOT BUILD_FEXCORE_ONLY)
+  if (NOT BUILD_STEAM_SUPPORT)
+    find_package(range-v3 QUIET)
+  endif()
 
-if (NOT range-v3_FOUND)
-  add_subdirectory(External/range-v3/)
-  target_compile_definitions(range-v3 INTERFACE
-    RANGES_DISABLE_DEPRECATED_WARNINGS)
-endif()
+  if (NOT range-v3_FOUND)
+    add_subdirectory(External/range-v3/)
+    target_compile_definitions(range-v3 INTERFACE
+      RANGES_DISABLE_DEPRECATED_WARNINGS)
+  endif()
 
-add_subdirectory(External/tiny-json/)
+  add_subdirectory(External/tiny-json/)
+endif()
 
 include_directories(Source/)
 include_directories("${CMAKE_BINARY_DIR}/Source/")
@@ -711,18 +714,20 @@ add_subdirectory(FEXHeaderUtils/)
 add_subdirectory(CodeEmitter/)
 add_subdirectory(FEXCore/)
 
-if (ARCHITECTURE_arm64 AND NOT MINGW AND NOT BUILD_STEAM_SUPPORT)
+if (ARCHITECTURE_arm64 AND NOT MINGW AND NOT BUILD_STEAM_SUPPORT AND NOT BUILD_FEXCORE_ONLY)
   # Binfmt_misc files must be installed prior to Source/ installs
   add_subdirectory(Data/binfmts/)
 endif()
 
-add_subdirectory(Source/)
+if (NOT BUILD_FEXCORE_ONLY)
+  add_subdirectory(Source/)
+endif()
 
-if (NOT BUILD_STEAM_SUPPORT)
+if (NOT BUILD_STEAM_SUPPORT AND NOT BUILD_FEXCORE_ONLY)
   add_subdirectory(Data/AppConfig/)
 endif()
 
-if (NOT MINGW)
+if (NOT MINGW AND NOT BUILD_FEXCORE_ONLY)
   # Install the ThunksDB file
   file(GLOB CONFIG_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Data/*.json)
   foreach(CONFIG_SRC ${CONFIG_SOURCES})

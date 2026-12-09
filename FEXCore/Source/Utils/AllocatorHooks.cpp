@@ -230,7 +230,12 @@ void* memalign(size_t align, size_t s) {
   return ::memalign(align, s);
 }
 void* valloc(size_t size) {
+#ifdef __ANDROID__
+  // Bionic has no valloc on 64-bit.
+  return ::memalign(getpagesize(), size);
+#else
   return ::valloc(size);
+#endif
 }
 int posix_memalign(void** r, size_t a, size_t s) {
   return ::posix_memalign(r, a, s);

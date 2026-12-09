@@ -8,6 +8,7 @@
 #ifndef _WIN32
 #include <dirent.h>
 #include <fcntl.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 #else
 #include <windows.h>
@@ -58,7 +59,7 @@ static bool RecursiveRemoveDirectory(int parent_fd, const char* Directory) {
   }
 
   while (true) {
-    ssize_t read = getdents64(dir_fd, dirent_buffer, dirent_size);
+    ssize_t read = ::syscall(SYS_getdents64, dir_fd, dirent_buffer, dirent_size);
 
     if (read == -1) {
       if (errno == EINVAL) {
@@ -151,7 +152,7 @@ FEX_DEFAULT_VISIBILITY void WalkDirectory(std::string_view Directory,
   }
 
   while (true) {
-    ssize_t read = getdents64(dir_fd, dirent_buffer, dirent_size);
+    ssize_t read = ::syscall(SYS_getdents64, dir_fd, dirent_buffer, dirent_size);
 
     if (read == -1) {
       if (errno == EINVAL) {
