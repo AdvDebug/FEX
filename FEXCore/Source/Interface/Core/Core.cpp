@@ -364,8 +364,7 @@ bool ContextImpl::InitCore() {
   // Set up the SignalDelegator config since core is initialized.
   SignalDelegation->SetConfig(Dispatcher->MakeSignalDelegatorConfig());
 
-  if (Config.GdbServer) {
-    // If gdbserver is enabled then this needs to be enabled.
+  if (Config.GdbServer || Config.InterruptFaultCheck) {
     Config.NeedsPendingInterruptFaultCheck = true;
   }
 

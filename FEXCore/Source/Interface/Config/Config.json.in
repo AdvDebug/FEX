@@ -10,6 +10,15 @@
           "Can cause long JIT compilation times and stutter"
         ]
       },
+      "InterruptFaultCheck": {
+        "Type": "bool",
+        "Default": "false",
+        "AffectsCodeGen": "true",
+        "Desc": [
+          "Emits a store to the thread's interrupt fault page at every block entry and loop back-edge",
+          "A frontend can then stop a running thread by making that page read-only"
+        ]
+      },
       "MaxInst": {
         "Type": "int32",
         "Default": "5000",
