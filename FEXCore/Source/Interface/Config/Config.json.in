@@ -19,6 +19,15 @@
           "A frontend can then stop a running thread by making that page read-only"
         ]
       },
+      "DivideErrors": {
+        "Type": "bool",
+        "Default": "false",
+        "AffectsCodeGen": "true",
+        "Desc": [
+          "Raises #DE as FAULT_SIGFPE for DIV, IDIV and AAM when the divisor is zero or the quotient does not fit",
+          "The frontend's synchronous fault handler must handle FAULT_SIGFPE"
+        ]
+      },
       "MaxInst": {
         "Type": "int32",
         "Default": "5000",

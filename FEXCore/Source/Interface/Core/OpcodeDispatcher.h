@@ -467,6 +467,7 @@ public:
   void NEGOp(OpcodeArgs);
   void DIVOp(OpcodeArgs);
   void IDIVOp(OpcodeArgs);
+  void DivideErrorCheck(OpcodeArgs, Ref Error);
   void BSFOp(OpcodeArgs);
   void BSROp(OpcodeArgs);
   void CMPXCHGOp(OpcodeArgs);

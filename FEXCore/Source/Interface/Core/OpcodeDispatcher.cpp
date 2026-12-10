@@ -2981,7 +2981,20 @@ void OpDispatchBuilder::AASOp(OpcodeArgs) {
   AcidTestFlags(X86State::RFLAG_OF_RAW_LOC, X86State::RFLAG_SF_RAW_LOC, X86State::RFLAG_ZF_RAW_LOC, X86State::RFLAG_PF_RAW_LOC);
 }
 
+static BreakDefinition DivideErrorReason() {
+  BreakDefinition Reason {};
+  Reason.Signal = Core::FAULT_SIGFPE;
+  Reason.TrapNumber = X86State::X86_TRAPNO_DE;
+  Reason.si_code = 1; // FPE_INTDIV
+  return Reason;
+}
+
 void OpDispatchBuilder::AAMOp(OpcodeArgs) {
+  if (CTX->Config.DivideErrors && (Op->Src[0].Literal() & 0xFF) == 0) {
+    BreakOp(Op, DivideErrorReason(), GetRelocatedPC(Op, -Op->InstSize));
+    return;
+  }
+
   auto AL = LoadGPRRegister(X86State::REG_RAX, OpSize::i8Bit);
   auto Imm8 = Constant(Op->Src[0].Literal() & 0xFF);
   Ref Quotient = _AllocateGPR(true);
@@ -3817,19 +3830,37 @@ void OpDispatchBuilder::DIVOp(OpcodeArgs) {
   Ref Quotient = _AllocateGPR(true);
   Ref Remainder = _AllocateGPR(true);
 
+  // The quotient fits only when the high half of the dividend is below the divisor, which also rules out a zero divisor.
+  // On #DE the destination registers keep their values.
+  const bool DivideErrors = CTX->Config.DivideErrors;
+  const auto CompareSize = Size == OpSize::i64Bit ? OpSize::i64Bit : OpSize::i32Bit;
+  Ref Zero = Constant(0);
+  Ref Error {};
+  auto KeepOnError = [&](Ref Original, Ref Result) -> Ref {
+    return Error ? _Select(GPRSize, OpSize::i64Bit, CondClass::NEQ, Error, Zero, Original, Result) : Result;
+  };
+
   if (Size == OpSize::i8Bit) {
     Ref Src1 = LoadGPRRegister(X86State::REG_RAX, OpSize::i16Bit);
 
     _UDiv(OpSize::i16Bit, Src1, Invalid(), Divisor, Quotient, Remainder);
 
     // AX[15:0] = concat<URem[7:0]:UDiv[7:0]>
-    auto ResultAX = _Bfi(GPRSize, 8, 8, Quotient, Remainder);
-    StoreGPRRegister(X86State::REG_RAX, ResultAX, OpSize::i16Bit);
+    Ref ResultAX = _Bfi(GPRSize, 8, 8, Quotient, Remainder);
+    if (DivideErrors) {
+      Error = _Select(OpSize::i64Bit, CompareSize, CondClass::UGE, _Bfe(OpSize::i32Bit, 8, 8, Src1), Divisor, Constant(1), Zero);
+    }
+    StoreGPRRegister(X86State::REG_RAX, KeepOnError(Src1, ResultAX), OpSize::i16Bit);
   } else {
     Ref Src1 = LoadGPRRegister(X86State::REG_RAX);
     Ref Src2 = LoadGPRRegister(X86State::REG_RDX);
 
     _UDiv(Size, Src1, Src2, Divisor, Quotient, Remainder);
+
+    if (DivideErrors) {
+      Ref High = Size == OpSize::i16Bit ? _Bfe(OpSize::i32Bit, 16, 0, Src2) : Src2;
+      Error = _Select(OpSize::i64Bit, CompareSize, CondClass::UGE, High, Divisor, Constant(1), Zero);
+    }
 
     if (Size == OpSize::i32Bit) {
       Quotient = _Bfe(OpSize::i32Bit, IR::OpSizeAsBits(Size), 0, Quotient);
@@ -3837,13 +3868,39 @@ void OpDispatchBuilder::DIVOp(OpcodeArgs) {
       Size = OpSize::iInvalid;
     }
 
-    StoreGPRRegister(X86State::REG_RAX, Quotient, Size);
-    StoreGPRRegister(X86State::REG_RDX, Remainder, Size);
+    StoreGPRRegister(X86State::REG_RAX, KeepOnError(Src1, Quotient), Size);
+    StoreGPRRegister(X86State::REG_RDX, KeepOnError(Src2, Remainder), Size);
   }
+
+  DivideErrorCheck(Op, Error);
 
   // All flags are undefined.
   AcidTestFlags(X86State::RFLAG_OF_RAW_LOC, X86State::RFLAG_SF_RAW_LOC, X86State::RFLAG_ZF_RAW_LOC, X86State::RFLAG_AF_RAW_LOC,
                 X86State::RFLAG_PF_RAW_LOC, X86State::RFLAG_CF_RAW_LOC);
+}
+
+void OpDispatchBuilder::DivideErrorCheck(OpcodeArgs, Ref Error) {
+  if (!Error) {
+    return;
+  }
+
+  CalculateDeferredFlags();
+
+  auto CondJump_ = CondJump(Error, CondClass::NEQ);
+  auto ErrorBlock = CreateNewCodeBlockAfter(GetCurrentBlock());
+  SetTrueJumpTarget(CondJump_, ErrorBlock);
+  SetCurrentCodeBlock(ErrorBlock);
+  StartNewBlock();
+
+  // #DE is a fault, so RIP stays on the divide.
+  auto RIP = GetRelocatedPC(Op, -Op->InstSize);
+  _StoreContextGPR(GetGPROpSize(), RIP, offsetof(FEXCore::Core::CPUState, rip));
+  Break(DivideErrorReason(), RIP);
+
+  auto ContinueBlock = CreateNewCodeBlockAfter(ErrorBlock);
+  SetFalseJumpTarget(CondJump_, ContinueBlock);
+  SetCurrentCodeBlock(ContinueBlock);
+  StartNewBlock();
 }
 
 void OpDispatchBuilder::IDIVOp(OpcodeArgs) {
@@ -3861,32 +3918,67 @@ void OpDispatchBuilder::IDIVOp(OpcodeArgs) {
 
   Ref Quotient = _AllocateGPR(true);
   Ref Remainder = _AllocateGPR(true);
+  Ref Src1 = LoadGPRRegister(X86State::REG_RAX);
+  Ref Src2 = LoadGPRRegister(X86State::REG_RDX);
+  const bool DivideErrors = CTX->Config.DivideErrors;
+  Ref Zero = Constant(0);
+  Ref One = Constant(1);
+  Ref Error {};
+  auto KeepOnError = [&](Ref Original, Ref Result) -> Ref {
+    return Error ? _Select(GPRSize, OpSize::i64Bit, CondClass::NEQ, Error, Zero, Original, Result) : Result;
+  };
 
-  if (Size == OpSize::i8Bit) {
-    Ref Src1 = LoadGPRRegister(X86State::REG_RAX);
-    Src1 = _Sbfe(OpSize::i64Bit, 16, 0, Src1);
-    Divisor = _Sbfe(OpSize::i64Bit, 8, 0, Divisor);
+  if (Size != OpSize::i64Bit) {
+    // At 64 bits the quotient is exact, so #DE is a zero divisor or a quotient that does not fit the operand size.
+    const auto Bits = IR::OpSizeAsBits(Size);
+    Ref Dividend = Size == OpSize::i8Bit ? Src1 : _Bfi(OpSize::i64Bit, Bits, Bits, Src1, Src2);
+    if (Size != OpSize::i32Bit) {
+      Dividend = _Sbfe(OpSize::i64Bit, Bits * 2, 0, Dividend);
+    }
+    Divisor = _Sbfe(OpSize::i64Bit, Bits, 0, Divisor);
 
-    _Div(OpSize::i64Bit, Src1, Invalid(), Divisor, Quotient, Remainder);
+    _Div(OpSize::i64Bit, Dividend, Invalid(), Divisor, Quotient, Remainder);
 
-    // AX[15:0] = concat<URem[7:0]:UDiv[7:0]>
-    auto ResultAX = _Bfi(GPRSize, 8, 8, Quotient, Remainder);
-    StoreGPRRegister(X86State::REG_RAX, ResultAX, OpSize::i16Bit);
+    if (DivideErrors) {
+      Error = _Select(OpSize::i64Bit, OpSize::i64Bit, CondClass::NEQ, Quotient, _Sbfe(OpSize::i64Bit, Bits, 0, Quotient), One, Zero);
+      Error = _Select(OpSize::i64Bit, OpSize::i64Bit, CondClass::EQ, Divisor, Zero, One, Error);
+    }
   } else {
-    Ref Src1 = LoadGPRRegister(X86State::REG_RAX);
-    Ref Src2 = LoadGPRRegister(X86State::REG_RDX);
-
     _Div(Size, Src1, Src2, Divisor, Quotient, Remainder);
+  }
 
+  if (Size == OpSize::i64Bit && DivideErrors) {
+    // #DE unless the high half of |dividend| is below |divisor|, which also rules out a zero divisor, and the quotient
+    // is zero or has the sign of dividend ^ divisor.
+    Ref Sign = _Sbfe(OpSize::i64Bit, 1, 63, Src2);
+    Ref NegateCarry = _Select(OpSize::i64Bit, OpSize::i64Bit, CondClass::EQ, Src1, Zero, Sign, Zero);
+    Ref AbsHigh = _Sub(OpSize::i64Bit, _Xor(OpSize::i64Bit, Src2, Sign), NegateCarry);
+    Ref DivisorSign = _Sbfe(OpSize::i64Bit, 1, 63, Divisor);
+    Ref AbsDivisor = _Sub(OpSize::i64Bit, _Xor(OpSize::i64Bit, Divisor, DivisorSign), DivisorSign);
+    Ref SignMismatch = _Xor(OpSize::i64Bit, _Xor(OpSize::i64Bit, Quotient, Src2), Divisor);
+
+    Error = _Select(OpSize::i64Bit, OpSize::i64Bit, CondClass::SLT, SignMismatch, Zero, One, Zero);
+    Error = _Select(OpSize::i64Bit, OpSize::i64Bit, CondClass::EQ, Quotient, Zero, Zero, Error);
+    Error = _Select(OpSize::i64Bit, OpSize::i64Bit, CondClass::UGE, AbsHigh, AbsDivisor, One, Error);
+  }
+
+  // On #DE the destination registers keep their values.
+  if (Size == OpSize::i8Bit) {
+    // AX[15:0] = concat<URem[7:0]:UDiv[7:0]>
+    Ref ResultAX = _Bfi(GPRSize, 8, 8, Quotient, Remainder);
+    StoreGPRRegister(X86State::REG_RAX, KeepOnError(Src1, ResultAX), OpSize::i16Bit);
+  } else {
     if (Size == OpSize::i32Bit) {
       Quotient = _Bfe(OpSize::i32Bit, IR::OpSizeAsBits(Size), 0, Quotient);
       Remainder = _Bfe(OpSize::i32Bit, IR::OpSizeAsBits(Size), 0, Remainder);
       Size = OpSize::iInvalid;
     }
 
-    StoreGPRRegister(X86State::REG_RAX, Quotient, Size);
-    StoreGPRRegister(X86State::REG_RDX, Remainder, Size);
+    StoreGPRRegister(X86State::REG_RAX, KeepOnError(Src1, Quotient), Size);
+    StoreGPRRegister(X86State::REG_RDX, KeepOnError(Src2, Remainder), Size);
   }
+
+  DivideErrorCheck(Op, Error);
 
   // All flags are undefined.
   AcidTestFlags(X86State::RFLAG_OF_RAW_LOC, X86State::RFLAG_SF_RAW_LOC, X86State::RFLAG_ZF_RAW_LOC, X86State::RFLAG_AF_RAW_LOC,
