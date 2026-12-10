@@ -449,6 +449,7 @@ public:
   void IMULOp(OpcodeArgs);
   void STOSOp(OpcodeArgs);
   void MOVSOp(OpcodeArgs);
+  void RepStringByPages(OpcodeArgs, bool Movs);
   void CMPSOp(OpcodeArgs);
   void LODSOp(OpcodeArgs);
   void SCASOp(OpcodeArgs);

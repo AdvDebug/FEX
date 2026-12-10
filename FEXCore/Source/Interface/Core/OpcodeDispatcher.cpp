@@ -22,6 +22,7 @@ $end_info$
 #include <FEXCore/IR/IR.h>
 #include <FEXCore/Utils/EnumUtils.h>
 #include <FEXCore/Utils/LogManager.h>
+#include <FEXCore/Utils/TypeDefines.h>
 
 #include <FEXHeaderUtils/BitUtils.h>
 
@@ -3355,6 +3356,8 @@ void OpDispatchBuilder::STOSOp(OpcodeArgs) {
     // Offset the pointer
     Ref TailDest = LoadGPRRegister(X86State::REG_RDI);
     StoreGPRRegister(X86State::REG_RDI, OffsetByDir(TailDest, IR::OpSizeToSize(Size)));
+  } else if (CTX->Config.PreciseFaultState()) {
+    RepStringByPages(Op, false);
   } else {
     // FEX doesn't support partial faulting REP instructions.
     // Converting this to a `MemSet` IR op optimizes this quite significantly in our codegen.
@@ -3377,6 +3380,12 @@ void OpDispatchBuilder::MOVSOp(OpcodeArgs) {
   if (Op->Flags & FEXCore::X86Tables::DecodeFlags::FLAG_ADDRESS_SIZE) {
     LogMan::Msg::EFmt("MOVSOp: Can't handle address size override (OP: 0x{:04X}, Flags: 0x{:08X})", Op->OP, Op->Flags);
     DecodeFailure = true;
+    return;
+  }
+
+  if (CTX->Config.PreciseFaultState() &&
+      (Op->Flags & (FEXCore::X86Tables::DecodeFlags::FLAG_REP_PREFIX | FEXCore::X86Tables::DecodeFlags::FLAG_REPNE_PREFIX))) {
+    RepStringByPages(Op, true);
     return;
   }
 
@@ -3439,6 +3448,97 @@ void OpDispatchBuilder::MOVSOp(OpcodeArgs) {
 IR::OpSize OpDispatchBuilder::GetStringOpSize(X86Tables::DecodedOp Op) const {
   LOGMAN_THROW_A_FMT(Is64BitMode || !(Op->Flags & FEXCore::X86Tables::DecodeFlags::FLAG_ADDRESS_SIZE), "Invalid modifier on 32bit address");
   return !Is64BitMode || (Op->Flags & FEXCore::X86Tables::DecodeFlags::FLAG_ADDRESS_SIZE) ? OpSize::i32Bit : OpSize::i64Bit;
+}
+
+// Each chunk stays inside one page of the destination and, for MOVS, one page of the source, and RCX, RSI and RDI take
+// its progress before the next chunk starts. A page fault in a chunk then comes at the chunk's first access, with the
+// registers of the elements before it.
+void OpDispatchBuilder::RepStringByPages(OpcodeArgs, bool Movs) {
+  const auto Size = OpSizeFromSrc(Op);
+  const uint32_t ElementSize = IR::OpSizeToSize(Size);
+  constexpr uint64_t PageMask = FEXCore::Utils::FEX_PAGE_SIZE - 1;
+
+  CalculateDeferredFlags();
+
+  Ref Counter = LoadGPRRegister(X86State::REG_RCX);
+  auto OuterJump = CondJump(Counter, CondClass::EQ);
+
+  auto BeforeLoop = CreateNewCodeBlockAfter(GetCurrentBlock());
+  SetFalseJumpTarget(OuterJump, BeforeLoop);
+  SetCurrentCodeBlock(BeforeLoop);
+  StartNewBlock();
+
+  ForeachDirection([this, Op, Movs, Size, ElementSize](int32_t PtrDir) {
+    auto JumpIntoLoop = Jump();
+
+    auto LoopHeader = CreateNewCodeBlockAfter(GetCurrentBlock());
+    SetCurrentCodeBlock(LoopHeader);
+    StartNewBlock();
+    SetJumpTarget(JumpIntoLoop, LoopHeader);
+
+    // The elements from the address to the end of its page in the direction of the copy.
+    auto PageElements = [this, PtrDir, ElementSize](Ref Address) {
+      Ref Offset = _And(OpSize::i64Bit, Address, Constant(PageMask));
+      Ref Bytes = PtrDir > 0 ? Sub(OpSize::i64Bit, Constant(PageMask + 1), Offset) : Add(OpSize::i64Bit, Offset, ElementSize);
+      return _Lshr(OpSize::i64Bit, Bytes, Constant(FEXCore::ilog2(ElementSize)));
+    };
+
+    Ref Count = LoadGPRRegister(X86State::REG_RCX);
+    Ref Dest = LoadGPRRegister(X86State::REG_RDI);
+    auto DstSegment = GetSegment(0, FEXCore::X86Tables::DecodeFlags::FLAG_ES_PREFIX, true);
+    Ref DstAddr = DstSegment ? Add(OpSize::i64Bit, Dest, DstSegment) : Dest;
+    Ref Chunk = PageElements(DstAddr);
+
+    Ref SrcAddr {};
+    Ref SrcSegment {};
+    if (Movs) {
+      SrcSegment = GetSegment(Op->Flags, FEXCore::X86Tables::DecodeFlags::FLAG_DS_PREFIX);
+      Ref Src = LoadGPRRegister(X86State::REG_RSI);
+      SrcAddr = SrcSegment ? Add(OpSize::i64Bit, Src, SrcSegment) : Src;
+      Ref SrcChunk = PageElements(SrcAddr);
+      Chunk = _Select(OpSize::i64Bit, OpSize::i64Bit, CondClass::ULT, Chunk, SrcChunk, Chunk, SrcChunk);
+    }
+
+    // An element that crosses a page boundary is a chunk of its own.
+    Chunk = _Select(OpSize::i64Bit, OpSize::i64Bit, CondClass::EQ, Chunk, Constant(0), Constant(1), Chunk);
+    Chunk = _Select(OpSize::i64Bit, OpSize::i64Bit, CondClass::ULT, Chunk, Count, Chunk, Count);
+
+    if (Movs) {
+      Ref Result_Src = _AllocateGPR(false);
+      Ref Result_Dst = _AllocateGPR(false);
+      _MemCpy(CTX->IsAtomicTSOEnabled(), Size, DstAddr, SrcAddr, Chunk, Constant(PtrDir), Result_Dst, Result_Src);
+      if (DstSegment) {
+        Result_Dst = Sub(OpSize::i64Bit, Result_Dst, DstSegment);
+      }
+      if (SrcSegment) {
+        Result_Src = Sub(OpSize::i64Bit, Result_Src, SrcSegment);
+      }
+      StoreGPRRegister(X86State::REG_RDI, Result_Dst);
+      StoreGPRRegister(X86State::REG_RSI, Result_Src);
+    } else {
+      Ref Value = LoadGPRRegister(X86State::REG_RAX, Size);
+      auto Result = _MemSet(CTX->IsAtomicTSOEnabled(), Size, DstSegment ?: InvalidNode, Dest, Value, Chunk, Constant(PtrDir));
+      StoreGPRRegister(X86State::REG_RDI, Result);
+    }
+
+    Ref Remaining = Sub(OpSize::i64Bit, Count, Chunk);
+    StoreGPRRegister(X86State::REG_RCX, Remaining);
+
+    auto InnerJump = CondJump(Remaining, CondClass::NEQ);
+    SetTrueJumpTarget(InnerJump, LoopHeader);
+
+    auto LoopEnd = CreateNewCodeBlockAfter(GetCurrentBlock());
+    SetFalseJumpTarget(InnerJump, LoopEnd);
+    SetCurrentCodeBlock(LoopEnd);
+    StartNewBlock();
+  });
+
+  auto Jump_ = Jump();
+  auto Exit = CreateNewCodeBlockAfter(GetCurrentBlock());
+  SetJumpTarget(Jump_, Exit);
+  SetTrueJumpTarget(OuterJump, Exit);
+  SetCurrentCodeBlock(Exit);
+  StartNewBlock();
 }
 
 void OpDispatchBuilder::CMPSOp(OpcodeArgs) {

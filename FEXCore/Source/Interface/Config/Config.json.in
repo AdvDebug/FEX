@@ -220,7 +220,8 @@
         "AffectsCodeGen": "true",
         "Desc": [
           "Keeps each guest instruction's register writes in its own host code, so a fault in the next instruction sees",
-          "the guest state from before that instruction."
+          "the guest state from before that instruction. REP MOVS and REP STOS then run a page at a time and update",
+          "RCX, RSI and RDI after each page."
         ]
       },
       "GuestAddressBits": {
