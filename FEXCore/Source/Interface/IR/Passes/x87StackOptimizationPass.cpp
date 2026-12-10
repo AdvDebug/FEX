@@ -156,6 +156,8 @@ public:
     , GPROpSize(GPROpSize) {
     FEX_CONFIG_OPT(ReducedPrecision, X87REDUCEDPRECISION);
     ReducedPrecisionMode = ReducedPrecision;
+    FEX_CONFIG_OPT(PreciseFault, PRECISEFAULTSTATE);
+    PreciseFaultState = PreciseFault;
   }
   void Run(IREmitter* Emit) override;
 
@@ -356,6 +358,10 @@ private:
   // TopOffset is ignored
   bool SlowPath = false;
 
+  // With PreciseFaultState, a guest instruction that may fault starts with the stack written back.
+  bool PreciseFaultState = false;
+  bool StackChanged = false;
+
   // Keeping IREmitter not to pass arguments around
   IREmitter* IREmit = nullptr;
 };
@@ -378,6 +384,7 @@ inline void X87StackOptimization::InvalidateCachedRegs() {
 
 inline void X87StackOptimization::Reset() {
   SlowPath = false;
+  StackChanged = false;
   StackData.clear();
   InvalidateCaches();
 }
@@ -748,9 +755,17 @@ void X87StackOptimization::Run(IREmitter* Emit) {
 
     IREmit->SetCurrentCodeBlock(BlockNode);
     for (auto [CodeNode, IROp] : CurrentIR.GetCode(BlockNode)) {
+      if (IROp->Op == OP_GUESTOPCODE && StackChanged) {
+        IREmit->SetWriteCursorBefore(CodeNode);
+        SynchronizeStackValues();
+        FlushCachedRegs();
+        StackChanged = false;
+        continue;
+      }
       if (!LoweredX87(IROp->Op)) {
         continue;
       }
+      StackChanged = PreciseFaultState;
       IREmit->SetWriteCursor(CodeNode);
       switch (IROp->Op) {
       case OP_F80ADDSTACK: {

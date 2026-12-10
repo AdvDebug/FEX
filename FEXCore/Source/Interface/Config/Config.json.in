@@ -221,7 +221,8 @@
         "Desc": [
           "Keeps each guest instruction's register writes in its own host code, so a fault in the next instruction sees",
           "the guest state from before that instruction. REP MOVS and REP STOS then run a page at a time and update",
-          "RCX, RSI and RDI after each page."
+          "RCX, RSI and RDI after each page, and the x87 stack is written back before each guest instruction that",
+          "follows a change to it."
         ]
       },
       "GuestAddressBits": {
