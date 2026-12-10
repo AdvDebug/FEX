@@ -11,6 +11,7 @@ $end_info$
 #include "Interface/IR/RegisterAllocationData.h"
 #include "Interface/IR/Passes.h"
 #include "Interface/Core/CPUID.h"
+#include <FEXCore/Config/Config.h>
 #include <FEXCore/IR/IR.h>
 #include <FEXCore/Utils/EnumUtils.h>
 #include <FEXCore/Utils/LogManager.h>
@@ -66,6 +67,7 @@ public:
   bool TryPostRAMerge(Ref LastNode, Ref CodeNode, IROp_Header* IROp);
 
 private:
+  FEX_CONFIG_OPT(PreciseFaultState, PRECISEFAULTSTATE);
   RegisterClassData Classes[IR::NumClasses];
 
   IREmitter* IREmit {};
@@ -646,6 +648,10 @@ void ConstrainedRAPass::Run(IREmitter* IREmit_) {
       // Since we'd be doing this check anyway for merging, do the check now so
       // we can skip the rest of the logic too.
       if (IROp->Op == OP_GUESTOPCODE || IROp->Op == OP_INLINECONSTANT) {
+        // A move merged into the next instruction is missing when that instruction faults.
+        if (IROp->Op == OP_GUESTOPCODE && PreciseFaultState()) {
+          LastNode = nullptr;
+        }
         continue;
       }
 

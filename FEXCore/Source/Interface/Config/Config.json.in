@@ -214,6 +214,15 @@
           "Host address of guest address 0 with GuestMemoryWindow. Each thread reads it from its CpuStateFrame."
         ]
       },
+      "PreciseFaultState": {
+        "Type": "bool",
+        "Default": "false",
+        "AffectsCodeGen": "true",
+        "Desc": [
+          "Keeps each guest instruction's register writes in its own host code, so a fault in the next instruction sees",
+          "the guest state from before that instruction."
+        ]
+      },
       "GuestAddressBits": {
         "Type": "uint32",
         "Default": "0",
