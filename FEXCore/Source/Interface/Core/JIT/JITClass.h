@@ -121,6 +121,7 @@ private:
     uint8_t* Site;
     ARMEmitter::Register Address;
     int64_t Displacement;
+    bool Write;
   };
   fextl::vector<PendingGuestAddressFault> PendingGuestAddressFaults;
 
@@ -365,18 +366,19 @@ private:
 
   // With GuestAddressBits, branches to a fault stub when Address is outside the window. The stub reports
   // Address + Displacement. Tmp must not be Address.
-  void CheckGuestAddress(ARMEmitter::Register Address, ARMEmitter::Register Tmp, int64_t Displacement = 0);
+  void CheckGuestAddress(ARMEmitter::Register Address, ARMEmitter::Register Tmp, int64_t Displacement = 0, bool Write = false);
 
   // With GuestMemoryWindow, guest address A is host address REG_GUEST_BASE + A. The host address of the guest address in
   // Addr, built in Tmp after the check, or Addr itself without the window. Displacement is the offset the access adds,
   // and it must fit the 64 KB guard.
   [[nodiscard]]
-  ARMEmitter::Register GuestToHost(ARMEmitter::Register Addr, ARMEmitter::Register Tmp, int64_t Displacement = 0);
+  ARMEmitter::Register GuestToHost(ARMEmitter::Register Addr, ARMEmitter::Register Tmp, int64_t Displacement = 0, bool Write = false);
 
   // GenerateMemOperand for a guest address. With the window it uses TMP3 and TMP4. Prefetches pass Check false.
   [[nodiscard]]
   ARMEmitter::ExtendedMemOperand GenerateGuestMemOperand(IR::OpSize AccessSize, ARMEmitter::Register Base, IR::OrderedNodeWrapper Offset,
-                                                         IR::MemOffsetType OffsetType, uint8_t OffsetScale, bool Check = true);
+                                                         IR::MemOffsetType OffsetType, uint8_t OffsetScale, bool Check = true,
+                                                         bool Write = false);
 
   [[nodiscard]]
   bool IsInlineConstant(const IR::OrderedNodeWrapper& Node, uint64_t* Value = nullptr) const;

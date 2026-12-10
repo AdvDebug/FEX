@@ -1032,7 +1032,7 @@ CPUBackend::CompiledCode Arm64JITCore::EmitJITCode(uint64_t Entry, uint64_t Size
     adr(TMP2, uint32_t {0});
     LoadConstant(ARMEmitter::Size::i64Bit, TMP3, static_cast<uint64_t>(StubAddress - Fault.Site));
     sub(ARMEmitter::Size::i64Bit, TMP2, TMP2, TMP3);
-    brk(FEXCore::Core::GUEST_ADDRESS_FAULT_BRK);
+    brk(FEXCore::Core::GUEST_ADDRESS_FAULT_BRK + (Fault.Write ? 1 : 0));
   }
 
   ARMEmitter::ForwardLabel l_ExitLink;
