@@ -32,6 +32,9 @@ namespace FEXCore::CPU {
 // Contains the address to the currently available CPU state
 constexpr auto STATE = ARMEmitter::XReg::x28;
 
+// Host address of guest address 0 with GuestMemoryWindow, which ARM64EC does not support.
+constexpr auto REG_GUEST_BASE = ARMEmitter::XReg::x24;
+
 #ifndef ARCHITECTURE_arm64ec
 // GPR temporaries. Only x3 can be used across spill boundaries
 // so if these ever need to change, be very careful about that.

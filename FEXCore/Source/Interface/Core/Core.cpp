@@ -93,6 +93,16 @@ ContextImpl::ContextImpl(const FEXCore::HostFeatures& Features)
     Symbols.InitFile(Features.ProcessPID);
   }
 
+  if (Config.GuestMemoryWindow()) {
+    // The 256-bit SVE memory paths have no guest base form, and SMC protection and DC ZVA work on host alignment.
+    if (HostFeatures.SupportsSVE256()) {
+      ERROR_AND_DIE_FMT("GuestMemoryWindow needs a frontend that turns SVE256 off");
+    }
+    if (Config.GuestMemoryBase() & 0xFFFF) {
+      ERROR_AND_DIE_FMT("GuestMemoryBase {:#x} is not 64 KB aligned", Config.GuestMemoryBase());
+    }
+  }
+
   if (Config.CycleCounterMultiplier()) {
     if (Config.CycleCounterShift() > 127) {
       LogMan::Msg::EFmt("CycleCounterShift {} is above 127, so the cycle counter transform is off", Config.CycleCounterShift());
@@ -391,6 +401,9 @@ bool ContextImpl::InitCore() {
 }
 
 void ContextImpl::HandleCallback(FEXCore::Core::InternalThreadState* Thread, uint64_t RIP) {
+  if (Config.GuestMemoryWindow()) {
+    ERROR_AND_DIE_FMT("Thunk callbacks are not supported with GuestMemoryWindow");
+  }
   static_cast<ContextImpl*>(Thread->CTX)->Dispatcher->ExecuteJITCallback(Thread->CurrentFrame, RIP);
 }
 
@@ -440,6 +453,7 @@ FEXCore::Core::InternalThreadState* ContextImpl::CreateThread(const FEXCore::Cor
   // Set up the thread manager state
   Thread->CurrentFrame->Thread = Thread;
   Thread->CurrentFrame->CycleCounterOffset = Config.CycleCounterOffset();
+  Thread->CurrentFrame->GuestMemoryBase = Config.GuestMemoryWindow() ? Config.GuestMemoryBase() : 0;
 
   InitializeCompiler(Thread);
 
@@ -620,7 +634,7 @@ ContextImpl::GenerateIR(FEXCore::Core::InternalThreadState* Thread, uint64_t Gue
 
 #ifdef ZYDIS_DISASSEMBLER
         if (FEXCore::Config::Get_X86DISASSEMBLE()) {
-          const uint8_t* InstBytes = reinterpret_cast<const uint8_t*>(InstAddress);
+          const uint8_t* InstBytes = reinterpret_cast<const uint8_t*>(InstAddress + Thread->CurrentFrame->GuestMemoryBase);
           ZydisDisassembledInstruction ZydisInst;
           if (ZYAN_SUCCESS(ZydisDisassembleIntel(ZydisMachineMode, InstAddress, InstBytes, DecodedInfo->InstSize, &ZydisInst))) {
             LogMan::Msg::IFmt("    {:#x}: {}", InstAddress, ZydisInst.text);
@@ -654,7 +668,7 @@ ContextImpl::GenerateIR(FEXCore::Core::InternalThreadState* Thread, uint64_t Gue
           auto ExistingCodePtr = reinterpret_cast<uint8_t*>(Block.Entry + BlockInstructionsLength);
           auto InstAddressReg = Thread->OpDispatcher->_EntrypointOffset(GPRSize, InstAddress - GuestRIP);
 
-          auto Value = FEXCore::Utils::crc32(ExistingCodePtr, DecodedInfo->InstSize);
+          auto Value = FEXCore::Utils::crc32(ExistingCodePtr + Thread->CurrentFrame->GuestMemoryBase, DecodedInfo->InstSize);
           auto CRC = WantsDiskCachePatching ?
                        Thread->OpDispatcher->_PatchableGuestCRC(IR::OpSize::i64Bit, Value, (int64_t)ExistingCodePtr, DecodedInfo->InstSize) :
                        Thread->OpDispatcher->Constant(Value);
@@ -1189,10 +1203,11 @@ void ContextImpl::MonoBackpatcherWrite(FEXCore::Core::CpuStateFrame* Frame, uint
   {
     auto lk = GuardSignalDeferringSection(CTX->CodeInvalidationMutex, Thread);
 
+    const uint64_t HostAddress = Address + Frame->GuestMemoryBase;
     if (Size == 8) {
-      *reinterpret_cast<uint64_t*>(Address) = Value;
+      *reinterpret_cast<uint64_t*>(HostAddress) = Value;
     } else if (Size == 4) {
-      *reinterpret_cast<uint32_t*>(Address) = Value;
+      *reinterpret_cast<uint32_t*>(HostAddress) = Value;
     } else {
       ERROR_AND_DIE_FMT("Unexpected write size for backpatcher: {}", Size);
     }

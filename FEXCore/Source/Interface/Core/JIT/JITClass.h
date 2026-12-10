@@ -69,6 +69,7 @@ private:
   const bool HostSupportsAVX256 {};
   const bool HostSupportsRPRES {};
   const bool HostSupportsAFP {};
+  const bool GuestMemoryWindow {};
 
   bool HostSupportsSVE() const {
     return HostSupportsSVE128 || HostSupportsSVE256;
@@ -352,6 +353,16 @@ private:
   [[nodiscard]]
   ARMEmitter::SVEMemOperand GenerateSVEMemOperand(IR::OpSize AccessSize, ARMEmitter::Register Base, IR::OrderedNodeWrapper Offset,
                                                   IR::MemOffsetType OffsetType, uint8_t OffsetScale);
+
+  // With GuestMemoryWindow, guest address A is host address REG_GUEST_BASE + A. The host address of the guest address in
+  // Addr, built in Tmp, or Addr itself without the window.
+  [[nodiscard]]
+  ARMEmitter::Register GuestToHost(ARMEmitter::Register Addr, ARMEmitter::Register Tmp);
+
+  // GenerateMemOperand for a guest address. With the window it uses TMP3 and TMP4.
+  [[nodiscard]]
+  ARMEmitter::ExtendedMemOperand GenerateGuestMemOperand(IR::OpSize AccessSize, ARMEmitter::Register Base, IR::OrderedNodeWrapper Offset,
+                                                         IR::MemOffsetType OffsetType, uint8_t OffsetScale);
 
   [[nodiscard]]
   bool IsInlineConstant(const IR::OrderedNodeWrapper& Node, uint64_t* Value = nullptr) const;

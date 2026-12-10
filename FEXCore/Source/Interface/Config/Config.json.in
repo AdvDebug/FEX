@@ -197,6 +197,23 @@
           "Right shift of the 128-bit cycle counter product, from 0 to 127. A larger value turns the transform off."
         ]
       },
+      "GuestMemoryWindow": {
+        "Type": "bool",
+        "Default": "false",
+        "AffectsCodeGen": "true",
+        "Desc": [
+          "Guest addresses are offsets from GuestMemoryBase, in JIT code and in FEXCore's reads of guest code",
+          "JIT code keeps the base in x24. The disk cache is off. Not supported on ARM64EC."
+        ]
+      },
+      "GuestMemoryBase": {
+        "Type": "uint64",
+        "Default": "0",
+        "AffectsCodeGen": "false",
+        "Desc": [
+          "Host address of guest address 0 with GuestMemoryWindow. Each thread reads it from its CpuStateFrame."
+        ]
+      },
       "FrameProcessorID": {
         "Type": "bool",
         "Default": "false",

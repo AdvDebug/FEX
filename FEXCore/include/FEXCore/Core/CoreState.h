@@ -474,6 +474,9 @@ struct CpuStateFrame {
 
   uint64_t CycleCounterOffset {};
 
+  // Host address of guest address 0 with GuestMemoryWindow.
+  uint64_t GuestMemoryBase {};
+
   InternalThreadState* Thread;
 
 #ifdef _WIN32

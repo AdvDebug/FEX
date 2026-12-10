@@ -335,7 +335,11 @@ DEF_OP(ValidateCode) {
   auto WorkingReg = ARMEmitter::XReg::zr;
   auto BaseReg = TMP2;
   auto TmpDataReg = TMP3;
-  mov(ARMEmitter::Size::i64Bit, BaseReg, Base);
+  if (GuestMemoryWindow) {
+    add(ARMEmitter::Size::i64Bit, BaseReg, REG_GUEST_BASE.R(), Base);
+  } else {
+    mov(ARMEmitter::Size::i64Bit, BaseReg, Base);
+  }
 
   while (len >= 8) {
     ldr<ARMEmitter::IndexType::POST>(TmpDataReg, BaseReg, 8);

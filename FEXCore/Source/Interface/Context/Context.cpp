@@ -37,6 +37,10 @@ void FEXCore::Context::ContextImpl::SetSyscallHandler(FEXCore::HLE::SyscallHandl
 }
 
 void FEXCore::Context::ContextImpl::SetThunkHandler(FEXCore::ThunkHandler* Handler) {
+  // Thunks pass guest pointers to host code.
+  if (Handler && Config.GuestMemoryWindow()) {
+    ERROR_AND_DIE_FMT("Thunks are not supported with GuestMemoryWindow");
+  }
   ThunkHandler = Handler;
 }
 

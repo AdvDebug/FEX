@@ -400,6 +400,12 @@ namespace DiskCache {
       return;
     }
 
+    // Cached code and its relocations read guest memory at guest addresses.
+    if (CTX->Config.GuestMemoryWindow()) {
+      LogMan::Msg::IFmt("The disk cache is off with GuestMemoryWindow");
+      return;
+    }
+
     fextl::string SerializedConfig = FEXCore::Config::SerializeForCache();
 
     const auto HostFeatureHash = CTX->HostFeatures.HashForCaching();

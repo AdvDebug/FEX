@@ -80,11 +80,17 @@ namespace x64 {
     ARMEmitter::Reg::r20, ARMEmitter::Reg::r21, ARMEmitter::Reg::r22, ARMEmitter::Reg::r23,
     ARMEmitter::Reg::r24, ARMEmitter::Reg::r30,
   };
+  constexpr std::array<ARMEmitter::Register, 5> RA_GuestWindow = {
+    ARMEmitter::Reg::r20, ARMEmitter::Reg::r21, ARMEmitter::Reg::r22, ARMEmitter::Reg::r23, ARMEmitter::Reg::r30,
+  };
 #else
   constexpr std::array<ARMEmitter::Register, 7> RA = {
     // All these callee saved
     ARMEmitter::Reg::r20, ARMEmitter::Reg::r21, ARMEmitter::Reg::r22, ARMEmitter::Reg::r23,
     ARMEmitter::Reg::r24, ARMEmitter::Reg::r30, ARMEmitter::Reg::r18,
+  };
+  constexpr std::array<ARMEmitter::Register, 6> RA_GuestWindow = {
+    ARMEmitter::Reg::r20, ARMEmitter::Reg::r21, ARMEmitter::Reg::r22, ARMEmitter::Reg::r23, ARMEmitter::Reg::r30, ARMEmitter::Reg::r18,
   };
 #endif
 
@@ -281,6 +287,11 @@ namespace x32 {
     ARMEmitter::Reg::r24,
     ARMEmitter::Reg::r19,
   };
+  constexpr std::array<ARMEmitter::Register, 13> RA_GuestWindow = {
+    ARMEmitter::Reg::r20, ARMEmitter::Reg::r21, ARMEmitter::Reg::r22, ARMEmitter::Reg::r23, ARMEmitter::Reg::r12,
+    ARMEmitter::Reg::r13, ARMEmitter::Reg::r14, ARMEmitter::Reg::r15, ARMEmitter::Reg::r16, ARMEmitter::Reg::r17,
+    ARMEmitter::Reg::r29, ARMEmitter::Reg::r30, ARMEmitter::Reg::r19,
+  };
 
   constexpr std::array<ARMEmitter::Register, 7> NotPreserved_Dynamic = {
     ARMEmitter::Reg::r12, ARMEmitter::Reg::r13, ARMEmitter::Reg::r14, ARMEmitter::Reg::r15,
@@ -399,10 +410,21 @@ Arm64Emitter::Arm64Emitter(FEXCore::Context::ContextImpl* ctx, void* EmissionPtr
   }
 #endif
 
+  const bool GuestMemoryWindow = EmitterCTX->Config.GuestMemoryWindow();
+#ifdef ARCHITECTURE_arm64ec
+  if (GuestMemoryWindow) {
+    ERROR_AND_DIE_FMT("GuestMemoryWindow is not supported on ARM64EC");
+  }
+#endif
+
   // Number of register available is dependent on what operating mode the proccess is in.
   if (EmitterCTX->Config.Is64BitMode()) {
     StaticRegisters = x64::SRA;
+#ifndef ARCHITECTURE_arm64ec
+    GeneralRegisters = GuestMemoryWindow ? std::span<const ARMEmitter::Register>(x64::RA_GuestWindow) : x64::RA;
+#else
     GeneralRegisters = x64::RA;
+#endif
     GeneralRegistersNotPreserved = x64::NotPreserved_Dynamic;
     StaticFPRegisters = x64::SRAFPR;
     GeneralFPRegisters = x64::RAFPR;
@@ -411,7 +433,7 @@ Arm64Emitter::Arm64Emitter(FEXCore::Context::ContextImpl* ctx, void* EmissionPtr
     PairRegisters = x32::RAPairs;
 
     StaticRegisters = x32::SRA;
-    GeneralRegisters = x32::RA;
+    GeneralRegisters = GuestMemoryWindow ? std::span<const ARMEmitter::Register>(x32::RA_GuestWindow) : x32::RA;
     GeneralRegistersNotPreserved = x32::NotPreserved_Dynamic;
 
     StaticFPRegisters = x32::SRAFPR;
@@ -827,6 +849,9 @@ void Arm64Emitter::FillStaticRegs(FillStaticRegOptions Options) {
 #endif
 
   ldr(REG_CALLRET_SP, STATE.R(), offsetof(FEXCore::Core::CpuStateFrame, State.callret_sp));
+  if (EmitterCTX->Config.GuestMemoryWindow()) {
+    ldr(REG_GUEST_BASE, STATE.R(), offsetof(FEXCore::Core::CpuStateFrame, GuestMemoryBase));
+  }
 
   if (Options.NZCV) {
     // Regardless of what GPRs/FPRs we're filling, we need to fill NZCV since it
