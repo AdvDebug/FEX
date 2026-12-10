@@ -1421,6 +1421,10 @@ FEXCore::CPUID::FunctionResults CPUIDEmu::Function_Reserved(uint32_t Leaf) const
   return Res;
 }
 
+bool CPUIDEmu::DoesXCRFunctionReportConstantData(uint32_t Function) const {
+  return !CTX->Config.FrameCPUID();
+}
+
 FEXCore::CPUID::XCRResults CPUIDEmu::XCRFunction_0h() const {
   // This just returns XCR0
   FEXCore::CPUID::XCRResults Res {

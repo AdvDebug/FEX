@@ -224,6 +224,15 @@
           "and guest addresses below 64 KB and in the last 64 KB below 2^GuestAddressBits must stay unmapped."
         ]
       },
+      "FrameCPUID": {
+        "Type": "bool",
+        "Default": "false",
+        "AffectsCodeGen": "true",
+        "Desc": [
+          "CPUID and XGETBV answer only through the CPUID pointers the frontend stores in each thread's CpuStateFrame,",
+          "so the JIT does not fold XGETBV results"
+        ]
+      },
       "FrameProcessorID": {
         "Type": "bool",
         "Default": "false",

@@ -80,10 +80,7 @@ public:
     return XCRFunction_0h();
   }
 
-  bool DoesXCRFunctionReportConstantData(uint32_t Function) const {
-    // Every function currently returns constant data.
-    return true;
-  }
+  bool DoesXCRFunctionReportConstantData(uint32_t Function) const;
 
   enum class SupportsConstant {
     CONSTANT,
