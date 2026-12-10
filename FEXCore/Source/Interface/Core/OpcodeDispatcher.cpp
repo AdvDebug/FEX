@@ -3212,7 +3212,17 @@ OpDispatchBuilder::CycleCounterPair OpDispatchBuilder::CycleCounter(bool SelfSyn
   Ref CounterLow {};
   Ref CounterHigh {};
   auto Counter = _CycleCounter(SelfSynchronizingLoads);
-  if (CTX->Config.TSCScale) {
+  if (const uint64_t Multiplier = CTX->Config.TSCMultiplier) {
+    const uint32_t Shift = CTX->Config.TSCShift;
+    Ref Offset = _LoadContextGPR(OpSize::i64Bit, offsetof(FEXCore::Core::CpuStateFrame, CycleCounterOffset));
+    Ref Elapsed = _Sub(OpSize::i64Bit, Counter, Offset);
+    Ref Factor = Constant(Multiplier);
+    Ref Low = _UMul(OpSize::i64Bit, Elapsed, Factor);
+    Ref High = _UMulH(OpSize::i64Bit, Elapsed, Factor);
+    Ref Scaled = Shift == 0 ? Low : Shift < 64 ? _Extr(OpSize::i64Bit, High, Low, Shift) : _Lshr(OpSize::i64Bit, High, Constant(Shift - 64));
+    CounterLow = _Bfe(OpSize::i64Bit, 32, 0, Scaled);
+    CounterHigh = _Bfe(OpSize::i64Bit, 32, 32, Scaled);
+  } else if (CTX->Config.TSCScale) {
     CounterLow = _Lshl(OpSize::i32Bit, Counter, Constant(CTX->Config.TSCScale));
     CounterHigh = _Lshr(OpSize::i64Bit, Counter, Constant(32 - CTX->Config.TSCScale));
   } else {
@@ -5183,7 +5193,7 @@ void OpDispatchBuilder::CLWBOrTPause(OpcodeArgs) {
     Ref DestMem = MakeSegmentAddress(Op, Op->Dest);
     _CacheLineClean(DestMem);
   } else {
-    if (!CTX->HostFeatures.SupportsWFXT) {
+    if (!SupportsWaitPkg()) {
       UnimplementedOp(Op);
     } else {
       auto RAX = LoadGPRRegister(X86State::REG_RAX);
@@ -5240,7 +5250,7 @@ void OpDispatchBuilder::SerializeOp(OpcodeArgs) {
 }
 
 void OpDispatchBuilder::UMonitorOrCLRSSBSY(OpcodeArgs) {
-  if (DestIsMem(Op) || !CTX->HostFeatures.SupportsWFXT) {
+  if (DestIsMem(Op) || !SupportsWaitPkg()) {
     // CLRSSBSY
     UnimplementedOp(Op);
   } else {
@@ -5249,7 +5259,7 @@ void OpDispatchBuilder::UMonitorOrCLRSSBSY(OpcodeArgs) {
 }
 
 void OpDispatchBuilder::UMWaitOp(OpcodeArgs) {
-  if (DestIsMem(Op) || !CTX->HostFeatures.SupportsWFXT) {
+  if (DestIsMem(Op) || !SupportsWaitPkg()) {
     UnimplementedOp(Op);
   } else {
     // Explicit NOP implementation of umwait.
@@ -5287,26 +5297,26 @@ void OpDispatchBuilder::RDTSCPOp(OpcodeArgs) {
   //  - Explicitly use an MFENCE before this instruction if you want this behaviour
   // This instruction is not an execution fence, so subsequent instructions can execute after this
   //  - Explicitly use an LFENCE after RDTSCP if you want to block this behaviour
-  if (CTX->HostFeatures.ProcessFeatures.HostType != FEXCore::HostFeatures::HostTypeEnum::Linux && !CTX->HostFeatures.SupportsCPUIndexInTPIDRRO) {
+  if (!SupportsProcessorID()) {
     // RDTSCP is unsupported on Win32 platforms if TPIDRRO isn't supported.
     UnimplementedOp(Op);
     return;
   }
   auto Counter = CycleCounter(true);
 
-  auto ID = _ProcessorID();
+  auto ID = ProcessorID();
   StoreGPRRegister(X86State::REG_RAX, Counter.CounterLow);
   StoreGPRRegister(X86State::REG_RCX, ID);
   StoreGPRRegister(X86State::REG_RDX, Counter.CounterHigh);
 }
 
 void OpDispatchBuilder::RDPIDOp(OpcodeArgs) {
-  if (CTX->HostFeatures.ProcessFeatures.HostType != FEXCore::HostFeatures::HostTypeEnum::Linux && !CTX->HostFeatures.SupportsCPUIndexInTPIDRRO) {
+  if (!SupportsProcessorID()) {
     // RDTSCP is unsupported on Win32 platforms if TPIDRRO isn't supported.
     UnimplementedOp(Op);
     return;
   }
-  StoreResultGPR(Op, _ProcessorID());
+  StoreResultGPR(Op, ProcessorID());
 }
 
 void OpDispatchBuilder::CRC32(OpcodeArgs) {

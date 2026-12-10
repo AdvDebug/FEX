@@ -469,6 +469,11 @@ struct CpuStateFrame {
 
   uint32_t SignalHandlerRefCounter {};
 
+  // IA32_TSC_AUX of the thread's processor, for RDTSCP and RDPID with FrameProcessorID.
+  uint32_t ProcessorID {};
+
+  uint64_t CycleCounterOffset {};
+
   InternalThreadState* Thread;
 
 #ifdef _WIN32

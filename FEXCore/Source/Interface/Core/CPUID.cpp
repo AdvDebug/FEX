@@ -691,7 +691,7 @@ FEXCore::CPUID::FunctionResults CPUIDEmu::Function_07h(uint32_t Leaf) const {
     constexpr uint32_t SUPPORTS_RDPID = 1;
 #else
     // RDPID under WIN32 is only supported if CPUIndex is available in TPIDRRO.
-    const uint32_t SUPPORTS_RDPID = SupportsCPUIndexInTPIDRRO;
+    const uint32_t SUPPORTS_RDPID = SupportsCPUIndexInTPIDRRO || CTX->Config.FrameProcessorID;
 #endif
 
     // Disable Enhanced REP MOVS when TSO is enabled.
@@ -700,7 +700,7 @@ FEXCore::CPUID::FunctionResults CPUIDEmu::Function_07h(uint32_t Leaf) const {
     // Only enable EnhancedREPMOVS if atomic memcpy tso emulation isn't enabled.
     const uint32_t SupportsEnhancedREPMOVS = CTX->IsMemcpyAtomicTSOEnabled() == false;
     const uint32_t SupportsVPCLMULQDQ = CTX->HostFeatures.SupportsPMULL_128Bit && SupportsAVX();
-    const uint32_t SupportsWFXT = CTX->HostFeatures.SupportsWFXT;
+    const uint32_t SupportsWFXT = CTX->HostFeatures.SupportsWFXT && !CTX->Config.TSCMultiplier;
 
     const uint32_t SupportsRAND = CTX->HostFeatures.SupportsRAND || CTX->SoftwareRNGEnabled();
     // When the X87 FIP feature is enabled, we update the state pointers on every instruction.
@@ -955,7 +955,14 @@ FEXCore::CPUID::FunctionResults CPUIDEmu::Function_15h(uint32_t Leaf) const {
   FEXCore::CPUID::FunctionResults Res {};
   // TSC frequency = ECX * EBX / EAX
   uint64_t FrequencyHz = GetCycleCounterFrequency();
-  if (FrequencyHz) {
+  if (CTX->Config.TSCMultiplier) {
+    FrequencyHz = uint64_t((static_cast<unsigned __int128>(FrequencyHz) * CTX->Config.TSCMultiplier) >> CTX->Config.TSCShift);
+    if (FrequencyHz && FrequencyHz <= UINT32_MAX) {
+      Res.eax = 1;
+      Res.ebx = 1;
+      Res.ecx = FrequencyHz;
+    }
+  } else if (FrequencyHz) {
     Res.eax = 1;
     Res.ebx = 1U << CTX->Config.TSCScale;
     Res.ecx = FrequencyHz;
@@ -1111,7 +1118,7 @@ FEXCore::CPUID::FunctionResults CPUIDEmu::Function_8000_0001h(uint32_t Leaf) con
   constexpr uint32_t SUPPORTS_RDTSCP = 1;
 #else
   // RDTSCP under WIN32 is only supported if CPUIndex is available in TPIDRRO.
-  const uint32_t SUPPORTS_RDTSCP = SupportsCPUIndexInTPIDRRO;
+  const uint32_t SUPPORTS_RDTSCP = SupportsCPUIndexInTPIDRRO || CTX->Config.FrameProcessorID;
 #endif
   FEXCore::CPUID::FunctionResults Res {};
 

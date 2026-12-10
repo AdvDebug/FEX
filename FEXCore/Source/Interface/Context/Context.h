@@ -347,6 +347,9 @@ public:
   struct {
     uint64_t VirtualMemSize {1ULL << 36};
     uint64_t TSCScale = 0;
+    // CycleCounterMultiplier and CycleCounterShift once checked; TSCMultiplier is 0 when no transform applies.
+    uint64_t TSCMultiplier = 0;
+    uint32_t TSCShift = 0;
 
     // Used if the JIT needs to have its interrupt fault code emitted.
     bool NeedsPendingInterruptFaultCheck {false};
@@ -371,6 +374,10 @@ public:
     FEX_CONFIG_OPT(DisableTelemetry, DISABLETELEMETRY);
     FEX_CONFIG_OPT(DisableVixlIndirectCalls, DISABLE_VIXL_INDIRECT_RUNTIME_CALLS);
     FEX_CONFIG_OPT(SmallTSCScale, SMALLTSCSCALE);
+    FEX_CONFIG_OPT(CycleCounterMultiplier, CYCLECOUNTERMULTIPLIER);
+    FEX_CONFIG_OPT(CycleCounterOffset, CYCLECOUNTEROFFSET);
+    FEX_CONFIG_OPT(CycleCounterShift, CYCLECOUNTERSHIFT);
+    FEX_CONFIG_OPT(FrameProcessorID, FRAMEPROCESSORID);
     FEX_CONFIG_OPT(SoftwareRNG, SOFTWARERNG);
     FEX_CONFIG_OPT(StrictInProcessSplitLocks, STRICTINPROCESSSPLITLOCKS);
     FEX_CONFIG_OPT(MonoHacks, MONOHACKS);

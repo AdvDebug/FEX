@@ -172,6 +172,39 @@
           "Scales the cycle counter on systems that have low frequencies."
         ]
       },
+      "CycleCounterMultiplier": {
+        "Type": "uint64",
+        "Default": "0",
+        "AffectsCodeGen": "true",
+        "Desc": [
+          "When nonzero, the cycle counter reads ((host counter - CycleCounterOffset) * CycleCounterMultiplier) >> CycleCounterShift",
+          "The product is 128 bits wide. SmallTSCScale does not apply, and WAITPKG is not supported because WFET waits in host counter units."
+        ]
+      },
+      "CycleCounterOffset": {
+        "Type": "uint64",
+        "Default": "0",
+        "AffectsCodeGen": "false",
+        "Desc": [
+          "Host counter value subtracted before CycleCounterMultiplier applies. Each thread reads it from its CpuStateFrame."
+        ]
+      },
+      "CycleCounterShift": {
+        "Type": "uint32",
+        "Default": "0",
+        "AffectsCodeGen": "true",
+        "Desc": [
+          "Right shift of the 128-bit cycle counter product, from 0 to 127. A larger value turns the transform off."
+        ]
+      },
+      "FrameProcessorID": {
+        "Type": "bool",
+        "Default": "false",
+        "AffectsCodeGen": "true",
+        "Desc": [
+          "RDTSCP and RDPID return the ProcessorID the frontend stores in each thread's CpuStateFrame, on any host"
+        ]
+      },
       "HideHybrid": {
         "Type": "bool",
         "Default": "true",

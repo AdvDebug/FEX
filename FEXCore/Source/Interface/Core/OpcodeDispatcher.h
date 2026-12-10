@@ -468,6 +468,18 @@ public:
   void DIVOp(OpcodeArgs);
   void IDIVOp(OpcodeArgs);
   void DivideErrorCheck(OpcodeArgs, Ref Error);
+
+  // WFET waits in host counter units, which a cycle counter transform does not keep.
+  bool SupportsWaitPkg() const {
+    return CTX->HostFeatures.SupportsWFXT && !CTX->Config.TSCMultiplier;
+  }
+  bool SupportsProcessorID() const {
+    return CTX->Config.FrameProcessorID || CTX->HostFeatures.ProcessFeatures.HostType == FEXCore::HostFeatures::HostTypeEnum::Linux ||
+           CTX->HostFeatures.SupportsCPUIndexInTPIDRRO;
+  }
+  Ref ProcessorID() {
+    return CTX->Config.FrameProcessorID ? _LoadContextGPR(OpSize::i32Bit, offsetof(FEXCore::Core::CpuStateFrame, ProcessorID)) : _ProcessorID();
+  }
   void BSFOp(OpcodeArgs);
   void BSROp(OpcodeArgs);
   void CMPXCHGOp(OpcodeArgs);

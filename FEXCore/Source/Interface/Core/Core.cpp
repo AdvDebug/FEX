@@ -93,8 +93,17 @@ ContextImpl::ContextImpl(const FEXCore::HostFeatures& Features)
     Symbols.InitFile(Features.ProcessPID);
   }
 
+  if (Config.CycleCounterMultiplier()) {
+    if (Config.CycleCounterShift() > 127) {
+      LogMan::Msg::EFmt("CycleCounterShift {} is above 127, so the cycle counter transform is off", Config.CycleCounterShift());
+    } else {
+      Config.TSCMultiplier = Config.CycleCounterMultiplier();
+      Config.TSCShift = Config.CycleCounterShift();
+    }
+  }
+
   uint64_t FrequencyCounter = FEXCore::GetCycleCounterFrequency();
-  if (FrequencyCounter && FrequencyCounter < FEXCore::Context::TSC_SCALE_MAXIMUM && Config.SmallTSCScale()) {
+  if (FrequencyCounter && FrequencyCounter < FEXCore::Context::TSC_SCALE_MAXIMUM && Config.SmallTSCScale() && !Config.TSCMultiplier) {
     // Scale TSC until it is at the minimum required.
     while (FrequencyCounter < FEXCore::Context::TSC_SCALE_MAXIMUM) {
       FrequencyCounter <<= 1;
@@ -430,6 +439,7 @@ FEXCore::Core::InternalThreadState* ContextImpl::CreateThread(const FEXCore::Cor
 
   // Set up the thread manager state
   Thread->CurrentFrame->Thread = Thread;
+  Thread->CurrentFrame->CycleCounterOffset = Config.CycleCounterOffset();
 
   InitializeCompiler(Thread);
 
