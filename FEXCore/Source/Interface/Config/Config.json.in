@@ -214,6 +214,16 @@
           "Host address of guest address 0 with GuestMemoryWindow. Each thread reads it from its CpuStateFrame."
         ]
       },
+      "GuestAddressBits": {
+        "Type": "uint32",
+        "Default": "0",
+        "AffectsCodeGen": "true",
+        "Desc": [
+          "With GuestMemoryWindow, a guest access at or above 2^GuestAddressBits stops at brk #GUEST_ADDRESS_FAULT_BRK",
+          "instead of reaching host memory. 0 turns the check off. The window needs 64 KB guard pages on both sides,",
+          "and guest addresses below 64 KB and in the last 64 KB below 2^GuestAddressBits must stay unmapped."
+        ]
+      },
       "FrameProcessorID": {
         "Type": "bool",
         "Default": "false",

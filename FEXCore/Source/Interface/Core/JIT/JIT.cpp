@@ -631,6 +631,7 @@ Arm64JITCore::Arm64JITCore(FEXCore::Context::ContextImpl* ctx, FEXCore::Core::In
   , HostSupportsRPRES {ctx->HostFeatures.SupportsRPRES != 0}
   , HostSupportsAFP {ctx->HostFeatures.SupportsAFP != 0}
   , GuestMemoryWindow {ctx->Config.GuestMemoryWindow()}
+  , GuestAddressBits {ctx->Config.GuestAddressBits()}
   , CTX {ctx}
   , TempCodeBufferAllocator(ctx->CPUBackendAllocator, 0) {
 
@@ -883,6 +884,9 @@ CPUBackend::CompiledCode Arm64JITCore::EmitJITCode(uint64_t Entry, uint64_t Size
   JumpTargets.clear();
   CallReturnTargets.clear();
   PendingJumpThunks.clear();
+  PendingGuestAddressFaults.clear();
+  DebugData->GuestOpcodes.clear();
+  DebugData->Subblocks.clear();
   JumpTargets.resize(IR->GetHeader()->BlockCount, {});
   Relocations.resize(PrevNumAllocations, FEXCore::CPU::Relocation::Default()); // Discard any relocations generated from a previous attempt
 
@@ -1014,6 +1018,22 @@ CPUBackend::CompiledCode Arm64JITCore::EmitJITCode(uint64_t Entry, uint64_t Size
     b_OrRestart(PendingTargetLabel);
   }
   PendingTargetLabel = nullptr;
+
+  for (auto& Fault : PendingGuestAddressFaults) {
+    BindOrRestart(&Fault.Label);
+    if (Fault.Address != TMP1.R()) {
+      mov(ARMEmitter::Size::i64Bit, TMP1, Fault.Address);
+    }
+    if (Fault.Displacement) {
+      LoadConstant(ARMEmitter::Size::i64Bit, TMP2, static_cast<uint64_t>(Fault.Displacement));
+      add(ARMEmitter::Size::i64Bit, TMP1, TMP1, TMP2);
+    }
+    const auto StubAddress = GetCursorAddress<uint8_t*>();
+    adr(TMP2, uint32_t {0});
+    LoadConstant(ARMEmitter::Size::i64Bit, TMP3, static_cast<uint64_t>(StubAddress - Fault.Site));
+    sub(ARMEmitter::Size::i64Bit, TMP2, TMP2, TMP3);
+    brk(FEXCore::Core::GUEST_ADDRESS_FAULT_BRK);
+  }
 
   ARMEmitter::ForwardLabel l_ExitLink;
   for (auto& PendingJumpThunk : PendingJumpThunks) {

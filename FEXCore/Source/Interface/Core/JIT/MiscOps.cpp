@@ -342,6 +342,7 @@ DEF_OP(Yield) {
 DEF_OP(MonoBackpatcherWrite) {
   auto Op = IROp->C<IR::IROp_MonoBackpatcherWrite>();
 
+  CheckGuestAddress(GetReg(Op->Addr), TMP1);
   mov(ARMEmitter::Size::i64Bit, TMP3, GetReg(Op->Addr));
   mov(ARMEmitter::Size::i64Bit, TMP4, GetReg(Op->Value));
 

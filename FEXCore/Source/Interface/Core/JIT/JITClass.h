@@ -70,6 +70,7 @@ private:
   const bool HostSupportsRPRES {};
   const bool HostSupportsAFP {};
   const bool GuestMemoryWindow {};
+  const uint32_t GuestAddressBits {};
 
   bool HostSupportsSVE() const {
     return HostSupportsSVE128 || HostSupportsSVE256;
@@ -114,6 +115,14 @@ private:
     uint8_t PatchSiteSize = 0;
   };
   fextl::vector<PendingJumpThunk> PendingJumpThunks;
+
+  struct PendingGuestAddressFault {
+    ARMEmitter::ForwardLabel Label;
+    uint8_t* Site;
+    ARMEmitter::Register Address;
+    int64_t Displacement;
+  };
+  fextl::vector<PendingGuestAddressFault> PendingGuestAddressFaults;
 
   Utils::PoolBufferWithTimedRetirement<uint8_t*, 5000, 500> TempCodeBufferAllocator;
 
@@ -354,15 +363,20 @@ private:
   ARMEmitter::SVEMemOperand GenerateSVEMemOperand(IR::OpSize AccessSize, ARMEmitter::Register Base, IR::OrderedNodeWrapper Offset,
                                                   IR::MemOffsetType OffsetType, uint8_t OffsetScale);
 
-  // With GuestMemoryWindow, guest address A is host address REG_GUEST_BASE + A. The host address of the guest address in
-  // Addr, built in Tmp, or Addr itself without the window.
-  [[nodiscard]]
-  ARMEmitter::Register GuestToHost(ARMEmitter::Register Addr, ARMEmitter::Register Tmp);
+  // With GuestAddressBits, branches to a fault stub when Address is outside the window. The stub reports
+  // Address + Displacement. Tmp must not be Address.
+  void CheckGuestAddress(ARMEmitter::Register Address, ARMEmitter::Register Tmp, int64_t Displacement = 0);
 
-  // GenerateMemOperand for a guest address. With the window it uses TMP3 and TMP4.
+  // With GuestMemoryWindow, guest address A is host address REG_GUEST_BASE + A. The host address of the guest address in
+  // Addr, built in Tmp after the check, or Addr itself without the window. Displacement is the offset the access adds,
+  // and it must fit the 64 KB guard.
+  [[nodiscard]]
+  ARMEmitter::Register GuestToHost(ARMEmitter::Register Addr, ARMEmitter::Register Tmp, int64_t Displacement = 0);
+
+  // GenerateMemOperand for a guest address. With the window it uses TMP3 and TMP4. Prefetches pass Check false.
   [[nodiscard]]
   ARMEmitter::ExtendedMemOperand GenerateGuestMemOperand(IR::OpSize AccessSize, ARMEmitter::Register Base, IR::OrderedNodeWrapper Offset,
-                                                         IR::MemOffsetType OffsetType, uint8_t OffsetScale);
+                                                         IR::MemOffsetType OffsetType, uint8_t OffsetScale, bool Check = true);
 
   [[nodiscard]]
   bool IsInlineConstant(const IR::OrderedNodeWrapper& Node, uint64_t* Value = nullptr) const;

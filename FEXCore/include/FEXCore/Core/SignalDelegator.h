@@ -22,6 +22,10 @@ namespace Core {
     FAULT_SIGFPE = 8,
 #endif
   };
+
+  // With GuestAddressBits, JIT code stops a guest access at or above 2^GuestAddressBits at `brk #GUEST_ADDRESS_FAULT_BRK`
+  // (SIGTRAP), with the guest address in x0 and a host PC of the access in x1 for RestoreRIPFromHostPC.
+  constexpr uint16_t GUEST_ADDRESS_FAULT_BRK = 0xB0A0;
 } // namespace Core
 
 struct SignalDelegatorConfig {

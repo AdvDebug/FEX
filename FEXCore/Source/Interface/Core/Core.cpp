@@ -103,6 +103,10 @@ ContextImpl::ContextImpl(const FEXCore::HostFeatures& Features)
     }
   }
 
+  if (Config.GuestAddressBits() && (!Config.GuestMemoryWindow() || Config.GuestAddressBits() > 63)) {
+    ERROR_AND_DIE_FMT("GuestAddressBits {} needs GuestMemoryWindow and a value from 1 to 63", Config.GuestAddressBits());
+  }
+
   if (Config.CycleCounterMultiplier()) {
     if (Config.CycleCounterShift() > 127) {
       LogMan::Msg::EFmt("CycleCounterShift {} is above 127, so the cycle counter transform is off", Config.CycleCounterShift());
