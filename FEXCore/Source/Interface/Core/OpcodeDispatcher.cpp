@@ -62,6 +62,12 @@ void OpDispatchBuilder::SyscallOp(OpcodeArgs, bool IsSyscallInst) {
 }
 
 void OpDispatchBuilder::ThunkOp(OpcodeArgs) {
+  // The checksum is read through the guest address, and the window refuses thunks.
+  if (CTX->Config.GuestMemoryWindow()) {
+    UnimplementedOp(Op);
+    return;
+  }
+
   const auto GPRSize = GetGPROpSize();
   uint8_t* sha256 = (uint8_t*)(Op->PC + 2);
 
