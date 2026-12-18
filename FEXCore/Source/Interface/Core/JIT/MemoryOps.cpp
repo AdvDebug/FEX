@@ -1759,7 +1759,7 @@ DEF_OP(PopTwo) {
 }
 
 bool Arm64JITCore::DirectStores() const {
-  return GuestMemoryWindow && GuestAddressBits && ThreadState->CurrentFrame->BrovanDirectStores;
+  return GuestMemoryWindow && GuestAddressBits && ThreadState->CurrentFrame->BrovanStorePages;
 }
 
 // The frontend writes an entry and the range only while no processor runs guest code, so plain loads suffice.
