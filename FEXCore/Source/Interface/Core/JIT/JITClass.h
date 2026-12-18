@@ -367,6 +367,9 @@ private:
   // With GuestAddressBits, branches to a fault stub when Address is outside the window. The stub reports
   // Address + Displacement. Tmp must not be Address.
   void CheckGuestAddress(ARMEmitter::Register Address, ARMEmitter::Register Tmp, int64_t Displacement = 0, bool Write = false);
+  bool DirectStores() const;
+  // Leaves in Result what to add to Address for a direct store, or branches to Outside. Leaves NZCV alone.
+  void LoadStoreBias(ARMEmitter::Register Address, ARMEmitter::Register Tmp, ARMEmitter::Register Result, ARMEmitter::ForwardLabel* Outside);
 
   // With GuestMemoryWindow, guest address A is host address REG_GUEST_BASE + A. The host address of the guest address in
   // Addr, built in Tmp after the check, or Addr itself without the window. Displacement is the offset the access adds,

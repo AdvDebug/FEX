@@ -486,6 +486,11 @@ struct CpuStateFrame {
 
   // Pointers that the JIT needs to load to remove relocations
   JITPointers Pointers;
+  uint64_t BrovanStorePages {};
+  // Guest addresses in [BrovanStoreLow, BrovanStoreLow + BrovanStoreSpan) may have a page in BrovanStorePages.
+  uint64_t BrovanStoreLow {};
+  uint64_t BrovanStoreSpan {};
+  bool BrovanDirectStores {};
 };
 static_assert(offsetof(CpuStateFrame, State) == 0, "CPUState must be first member in CpuStateFrame");
 static_assert(offsetof(CpuStateFrame, Pointers) % 8 == 0, "JITPointers need to be aligned to 8 bytes");
