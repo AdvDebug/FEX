@@ -1758,56 +1758,13 @@ DEF_OP(PopTwo) {
   }
 }
 
-bool Arm64JITCore::DirectStores() const {
-  return GuestMemoryWindow && GuestAddressBits && ThreadState->CurrentFrame->BrovanDirectStores;
-}
-
-// The frontend writes an entry and the range only while no processor runs guest code, so plain loads suffice.
-void Arm64JITCore::LoadStoreBias(ARMEmitter::Register Address, ARMEmitter::Register Tmp, ARMEmitter::Register Result,
-                                 ARMEmitter::ForwardLabel* Outside) {
-  ldr(Tmp.X(), STATE, offsetof(FEXCore::Core::CpuStateFrame, BrovanStoreLow));
-  sub(ARMEmitter::Size::i64Bit, Tmp, Address, Tmp);
-  ldr(Result.X(), STATE, offsetof(FEXCore::Core::CpuStateFrame, BrovanStoreSpan));
-  sub(ARMEmitter::Size::i64Bit, Result, Tmp, Result);
-  bic(ARMEmitter::Size::i64Bit, Result, Result, Tmp);
-  (void)tbz(Result, 63, Outside);
-  ldr(Tmp.X(), STATE, offsetof(FEXCore::Core::CpuStateFrame, BrovanStorePages));
-  lsr(ARMEmitter::Size::i64Bit, Result, Address, 12);
-  ldr(Result.X(), Tmp, Result, ARMEmitter::ExtendedType::LSL_64, 3);
-  (void)cbz(ARMEmitter::Size::i64Bit, Result, Outside);
-}
-
 DEF_OP(StoreMem) {
   const auto Op = IROp->C<IR::IROp_StoreMem>();
   const auto OpSize = IROp->Size;
 
   const auto MemReg = GetReg(Op->Addr);
-  const auto MemSrc = [&]() {
-    if (Op->HostAddress) {
-      return GenerateMemOperand(OpSize, MemReg, Op->Offset, Op->OffsetType, Op->OffsetScale);
-    }
-    const auto Bytes = IR::OpSizeToSize(OpSize);
-    if (!DirectStores() || Bytes > 16) {
-      return GenerateGuestMemOperand(OpSize, MemReg, Op->Offset, Op->OffsetType, Op->OffsetScale, true, true);
-    }
-
-    uint64_t Displacement {};
-    const bool Immediate = !Op->Offset.IsInvalid() && IsInlineConstant(Op->Offset, &Displacement);
-    const auto Address = ApplyMemOperand(OpSize, MemReg, TMP3, Op->Offset, Op->OffsetType, Immediate ? 1 : Op->OffsetScale);
-    CheckGuestAddress(Address, TMP4, 0, true);
-
-    ARMEmitter::ForwardLabel Window, Ready;
-    if (Bytes > 1) {
-      and_(ARMEmitter::Size::i64Bit, TMP4, Address, Bytes - 1);
-      (void)cbnz(ARMEmitter::Size::i64Bit, TMP4, &Window);
-    }
-    LoadStoreBias(Address, TMP1, TMP4, &Window);
-    (void)b(&Ready);
-    (void)Bind(&Window);
-    mov(ARMEmitter::Size::i64Bit, TMP4, REG_GUEST_BASE.R());
-    (void)Bind(&Ready);
-    return ARMEmitter::ExtendedMemOperand(TMP4, Address.X(), ARMEmitter::ExtendedType::SXTX, 0);
-  }();
+  const auto MemSrc = Op->HostAddress ? GenerateMemOperand(OpSize, MemReg, Op->Offset, Op->OffsetType, Op->OffsetScale) :
+                                         GenerateGuestMemOperand(OpSize, MemReg, Op->Offset, Op->OffsetType, Op->OffsetScale, true, true);
 
   if (Op->Class == IR::RegClass::GPR) {
     const auto Src = GetZeroableReg(Op->Value);
@@ -1918,37 +1875,14 @@ DEF_OP(LoadMemX87SVEOptPredicate) {
 DEF_OP(StoreMemPair) {
   const auto Op = IROp->C<IR::IROp_StoreMemPair>();
   const auto OpSize = IROp->Size;
-  ARMEmitter::Register Addr = TMP4;
-  int32_t Offset = Op->Offset;
-  if (DirectStores()) {
-    const auto Base = GetReg(Op->Addr);
-    if (Offset >= 0) {
-      add(ARMEmitter::Size::i64Bit, TMP3, Base, Offset);
-    } else {
-      sub(ARMEmitter::Size::i64Bit, TMP3, Base, -Offset);
-    }
-    CheckGuestAddress(TMP3, TMP4, 0, true);
-
-    ARMEmitter::ForwardLabel Window, Ready;
-    and_(ARMEmitter::Size::i64Bit, TMP4, TMP3, 2 * IR::OpSizeToSize(OpSize) - 1);
-    (void)cbnz(ARMEmitter::Size::i64Bit, TMP4, &Window);
-    LoadStoreBias(TMP3, TMP1, TMP4, &Window);
-    add(ARMEmitter::Size::i64Bit, TMP4, TMP4, TMP3);
-    (void)b(&Ready);
-    (void)Bind(&Window);
-    add(ARMEmitter::Size::i64Bit, TMP4, REG_GUEST_BASE.R(), TMP3);
-    (void)Bind(&Ready);
-    Offset = 0;
-  } else {
-    Addr = GuestToHost(GetReg(Op->Addr), TMP4, static_cast<int32_t>(Op->Offset), true);
-  }
+  const auto Addr = GuestToHost(GetReg(Op->Addr), TMP4, static_cast<int32_t>(Op->Offset), true);
 
   if (Op->Class == IR::RegClass::GPR) {
     const auto Src1 = GetZeroableReg(Op->Value1);
     const auto Src2 = GetZeroableReg(Op->Value2);
     switch (OpSize) {
-    case IR::OpSize::i32Bit: stp<ARMEmitter::IndexType::OFFSET>(Src1.W(), Src2.W(), Addr, Offset); break;
-    case IR::OpSize::i64Bit: stp<ARMEmitter::IndexType::OFFSET>(Src1.X(), Src2.X(), Addr, Offset); break;
+    case IR::OpSize::i32Bit: stp<ARMEmitter::IndexType::OFFSET>(Src1.W(), Src2.W(), Addr, Op->Offset); break;
+    case IR::OpSize::i64Bit: stp<ARMEmitter::IndexType::OFFSET>(Src1.X(), Src2.X(), Addr, Op->Offset); break;
     default: LOGMAN_MSG_A_FMT("Unhandled StoreMem size: {}", OpSize); break;
     }
   } else {
@@ -1956,9 +1890,9 @@ DEF_OP(StoreMemPair) {
     const auto Src2 = GetVReg(Op->Value2);
 
     switch (OpSize) {
-    case IR::OpSize::i32Bit: stp<ARMEmitter::IndexType::OFFSET>(Src1.S(), Src2.S(), Addr, Offset); break;
-    case IR::OpSize::i64Bit: stp<ARMEmitter::IndexType::OFFSET>(Src1.D(), Src2.D(), Addr, Offset); break;
-    case IR::OpSize::i128Bit: stp<ARMEmitter::IndexType::OFFSET>(Src1.Q(), Src2.Q(), Addr, Offset); break;
+    case IR::OpSize::i32Bit: stp<ARMEmitter::IndexType::OFFSET>(Src1.S(), Src2.S(), Addr, Op->Offset); break;
+    case IR::OpSize::i64Bit: stp<ARMEmitter::IndexType::OFFSET>(Src1.D(), Src2.D(), Addr, Op->Offset); break;
+    case IR::OpSize::i128Bit: stp<ARMEmitter::IndexType::OFFSET>(Src1.Q(), Src2.Q(), Addr, Op->Offset); break;
     default: LOGMAN_MSG_A_FMT("Unhandled StoreMemPair size: {}", OpSize); break;
     }
   }
@@ -2520,26 +2454,6 @@ DEF_OP(MemCpy) {
       (void)Bind(&AbsPos);
       sub(ARMEmitter::Size::i64Bit, TMP4, TMP4, 32);
       (void)tbnz(TMP4, 63, &AgainInternal);
-
-      if (!IsBackwards && CTX->Config.PreciseFaultState() && DirectStores()) {
-        // RepStringByPages splits both operands at page boundaries except for a single straddling element.
-        ARMEmitter::ForwardLabel Window, Outside;
-        and_(ARMEmitter::Size::i64Bit, TMP4, MemRegDest, 15);
-        (void)cbnz(ARMEmitter::Size::i64Bit, TMP4, &Window);
-        if (Size > 1) {
-          and_(ARMEmitter::Size::i64Bit, TMP4, MemRegSrc, Size - 1);
-          (void)cbnz(ARMEmitter::Size::i64Bit, TMP4, &Window);
-        }
-        eor(ARMEmitter::Size::i64Bit, TMP4, MemRegSrc, MemRegDest);
-        lsr(ARMEmitter::Size::i64Bit, TMP4, TMP4, 12);
-        (void)cbz(ARMEmitter::Size::i64Bit, TMP4, &Window);
-        LoadStoreBias(MemRegDest, TMP4, TMP2, &Outside);
-        add(ARMEmitter::Size::i64Bit, TMP2, TMP2, MemRegDest);
-        (void)b(&Window);
-        (void)Bind(&Outside);
-        add(ARMEmitter::Size::i64Bit, TMP2, REG_GUEST_BASE.R(), MemRegDest);
-        (void)Bind(&Window);
-      }
 
       if (IsBackwards) {
         sub(ARMEmitter::Size::i64Bit, TMP2, TMP2, 32 - Size);
